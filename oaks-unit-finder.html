@@ -162,9 +162,6 @@
         <div class="big-bldg" style="margin-bottom:4px;">3 on the property, highlighted on the map</div>
         <ul class="lr-list" id="laundryList"></ul>
       </div>
-
-      </div>
-
     </div>
 
     <div class="map-col">
@@ -818,7 +815,16 @@ function render(unitStr) {
 document.getElementById('searchForm').addEventListener('submit', function(e) {
   e.preventDefault();
   const val = document.getElementById('unitInput').value.trim();
-  if (val) render(val);
+  if (val) {
+    render(val);
+    // On phones the map sits below the panels, so bring it into view.
+    if (window.matchMedia('(max-width: 860px)').matches) {
+      document.getElementById('unitInput').blur();
+      setTimeout(function () {
+        document.querySelector('.map-wrap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    }
+  }
 });
 
 // ---- "Find me": live GPS dot on the map ----
