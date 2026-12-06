@@ -121,10 +121,10 @@
       <div class="panel">
         <div class="panel-title">Find a Unit</div>
         <form class="search-row" id="searchForm">
-          <input type="text" id="unitInput" placeholder="Unit # or &quot;laundry&quot;" inputmode="text" autofocus onfocus="this.value=''; clearMap();">
+          <input type="text" id="unitInput" placeholder="Unit # (or several, separated by commas)" inputmode="text" autofocus onfocus="this.value=''; clearMap();">
           <button class="find-btn" type="submit">🔍 Find Unit</button>
         </form>
-        <div class="hint">Pinpoints the building for this unit on the map.<br><b>Examples:</b> 227, 512, 71, laundry, gate</div>
+        <div class="hint">Pinpoints the building for this unit on the map.<br><b>Examples:</b> 227, 512, 71, laundry, gate<br><b>Deliveries:</b> enter several units, like 227, 512, 71</div>
         <div class="not-found-msg" id="notFoundMsg"></div>
       </div>
 
@@ -151,6 +151,13 @@
         <ol class="directions-list" id="directionsList"></ol>
       </div>
 
+      <div class="panel unit-info" id="multiInfoPanel" style="display:none;">
+        <div class="panel-title">📦 Your Stops</div>
+        <div class="big-bldg" id="multiCount" style="margin-bottom:4px;"></div>
+        <ol class="directions-list" id="multiList"></ol>
+        <div class="panel-title" style="margin-top:14px;">📋 Good to Know</div>
+        <ol class="directions-list"><li>Even unit numbers are on the 2nd floor; odd are on the 1st floor.</li><li>Please park in any open (uncovered) guest spot only.</li></ol>
+      </div>
       <div class="panel unit-info" id="gateInfoPanel" style="display:none;">
         <div class="panel-title">🔑 Keyed Gates</div>
         <div class="big-bldg" style="margin-bottom:4px;">9 gates that need a key, highlighted on the map</div>
@@ -687,7 +694,7 @@ function clearMap() {
   const pinG = document.getElementById('unit-pin');
   pinG.innerHTML = '';
   pinG.classList.remove('active');
-  ['unitInfoPanel', 'laundryInfoPanel', 'gateInfoPanel'].forEach(id =>
+  ['unitInfoPanel', 'laundryInfoPanel', 'gateInfoPanel', 'multiInfoPanel'].forEach(id =>
     document.getElementById(id).style.display = 'none');
   document.getElementById('notFoundMsg').classList.remove('show');
 }
@@ -729,6 +736,75 @@ function showLaundryRooms() {
   document.getElementById('laundryInfoPanel').style.display = 'block';
 }
 
+// Several units at once (for deliveries): one blue flag per unit.
+function renderMulti(tokens) {
+  const pinG = document.getElementById('unit-pin');
+  const notFound = document.getElementById('notFoundMsg');
+  pinG.innerHTML = '';
+  const seen = new Set(), found = [], missing = [];
+  tokens.forEach(t => {
+    if (seen.has(t)) return;
+    seen.add(t);
+    const b = findBuilding(t);
+    if (b) found.push({u: t, b: b}); else missing.push(t);
+  });
+  if (missing.length) {
+    notFound.textContent = 'Not found: ' + missing.join(', ') + '. Double-check the number, or call the office.';
+    notFound.classList.add('show');
+  } else {
+    notFound.classList.remove('show');
+  }
+  if (!found.length) return;
+
+  const placed = [];
+  const hit = (r) => placed.some(p => r.x < p.x + p.w + 14 && r.x + r.w + 14 > p.x && r.y < p.y + p.h + 14 && r.y + r.h + 14 > p.y);
+  found.forEach(f => {
+    const pos = DATA.unitPositions[f.u] || DATA.positions[f.b];
+    const x = pos[0], y = pos[1];
+    const label = f.u;
+    const w = 70 + label.length * 26, h = 78;
+    let best = null;
+    const tails = [70, 150, 230, 310];
+    const shifts = [0, -1, 1, -2, 2];
+    outer:
+    for (const tail of tails) {
+      for (const dir of [-1, 1]) {
+        for (const sh of shifts) {
+          const bx = Math.min(Math.max(x - w/2 + sh * (w + 14), 20), 3301 - 20 - w);
+          const by = dir < 0 ? y - tail - h : y + tail;
+          if (by < 20 || by + h > 2530) continue;
+          const r = {x: bx, y: by, w: w, h: h, dir: dir};
+          if (!hit(r)) { best = r; break outer; }
+        }
+      }
+    }
+    if (!best) best = {x: Math.min(Math.max(x - w/2, 20), 3301 - 20 - w), y: Math.max(20, y - 70 - h), w: w, h: h, dir: -1};
+    placed.push(best);
+    const g = elns('g', {class: 'popup-bubble'});
+    const cx = Math.min(Math.max(x, best.x + 20), best.x + w - 20);
+    const baseY = best.dir < 0 ? best.y + h : best.y;
+    g.appendChild(elns('path', {d: 'M ' + (cx - 16) + ' ' + baseY + ' L ' + x + ' ' + y + ' L ' + (cx + 16) + ' ' + baseY + ' Z', fill: '#1259c9'}));
+    g.appendChild(elns('rect', {x: best.x, y: best.y, width: w, height: h, rx: 20, fill: '#1259c9', stroke: '#fff', 'stroke-width': 3}));
+    const t = elns('text', {x: best.x + w/2, y: best.y + h/2 + 15, 'text-anchor': 'middle', fill: '#fff', 'font-size': '44', 'font-weight': '800', 'font-family': '-apple-system,sans-serif'});
+    t.textContent = label;
+    g.appendChild(t);
+    g.appendChild(elns('circle', {cx: x, cy: y, r: 9, fill: '#f59e0b', stroke: '#fff', 'stroke-width': 3}));
+    pinG.appendChild(g);
+  });
+  pinG.classList.add('active');
+
+  document.getElementById('multiCount').textContent = found.length + ' unit' + (found.length === 1 ? '' : 's') + ' flagged on the map';
+  const list = document.getElementById('multiList');
+  list.innerHTML = '';
+  found.forEach(f => {
+    const li = document.createElement('li');
+    const n = parseInt(f.u, 10);
+    li.textContent = 'Unit ' + f.u + ' \u2014 Building ' + f.b + (isNaN(n) ? '' : (n % 2 === 0 ? ', 2nd floor' : ', 1st floor'));
+    list.appendChild(li);
+  });
+  document.getElementById('multiInfoPanel').style.display = 'block';
+}
+
 function render(unitStr) {
   const u = unitStr.trim();
   const pinG = document.getElementById('unit-pin');
@@ -746,6 +822,9 @@ function render(unitStr) {
     showLaundryRooms();
     return;
   }
+
+  const tokens = u.split(/[\s,;]+/).filter(Boolean);
+  if (tokens.length > 1) { renderMulti(tokens); return; }
 
   const b = findBuilding(u);
   if (!b) {
